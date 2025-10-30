@@ -1,7 +1,7 @@
 use anyhow::{Result, anyhow};
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use image::RgbImage;
-use ndarray::Array3;
+use ndarray::Array4;
 use std::io::Write;
 use std::time::Duration;
 use std::{io::Read, net::TcpStream};
@@ -33,7 +33,7 @@ impl EdgeSocket {
         Ok(())
     }
 
-    pub fn recv(&mut self, idx: u32) -> Result<Vec<Array3<f32>>> {
+    pub fn recv(&mut self, idx: u32) -> Result<Array4<f32>> {
         let stream = &mut self.stream;
 
         let _msg_type = stream.read_u8()?;
@@ -51,12 +51,8 @@ impl EdgeSocket {
         const LATENT_SIZE: usize = 4 * 64 * 64;
         assert_eq!(floats.len(), bs * LATENT_SIZE);
 
-        let mut out = Vec::with_capacity(bs);
-        for chunk in floats.chunks_exact(LATENT_SIZE) {
-            // from_shape_vec expects owned data, so we clone the chunk
-            let arr = Array3::from_shape_vec((4, 64, 64), chunk.to_vec())?;
-            out.push(arr);
-        }
+        // let mut out = Vec::with_capacity(bs);
+        let out = Array4::from_shape_vec((bs, 4, 64, 64), floats.to_vec())?;
         Ok(out)
     }
 }

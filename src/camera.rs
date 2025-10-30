@@ -40,7 +40,6 @@ pub fn init_camera() -> Result<Camera> {
     Ok(camera)
 }
 
-
 pub fn center_crop(img: RgbImage, size: u32) -> RgbImage {
     let (w, h) = img.dimensions();
     assert!(w >= size && h >= size, "Image too small to crop");

@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use ndarray::{Array2, Axis};
 use std::fmt::Display;
 use std::fmt::{self};
 use std::net::UdpSocket;
@@ -18,7 +19,7 @@ impl Default for RX {
         RX {
             addr: "127.0.0.1".into(),
             port: 8008,
-            socket: UdpSocket::bind("0.0.0.0:0").unwrap(),
+            socket: UdpSocket::bind("0.0.0.0:0").expect("Couldn't bind to self (RX)"),
         }
     }
 }
@@ -169,6 +170,7 @@ impl TX {
 }
 
 impl RX {
+    const BUF_SIZE: usize = 272 + 4 * 1992;
     pub fn send_rx_cmd(&self, opts: &WifiOptions) -> Result<()> {
         if !self.check_up()? {
             return Err(anyhow!(
@@ -180,11 +182,9 @@ impl RX {
         Ok(())
     }
 
-    pub fn get_csi(&mut self) -> Result<Vec<f32>> {
-        const BUF_SIZE: usize = 272 + 4 * 1992;
-        let mut buf = [0u8; BUF_SIZE];
+    pub fn flush(&mut self) -> Result<Option<Vec<u8>>> {
+        let mut buf = [0u8; Self::BUF_SIZE];
         let mut latest: Option<Vec<u8>> = None;
-
         self.socket.set_nonblocking(true)?;
         loop {
             match self.socket.recv(&mut buf) {
@@ -195,9 +195,35 @@ impl RX {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.socket.set_nonblocking(false)?;
+        Ok(latest)
+    }
+
+    pub fn avg_csi(&mut self, samps: usize) -> Result<Vec<f32>> {
+        let mut buf = [0u8; Self::BUF_SIZE];
+        let latest: Vec<u8> = self.flush()?.unwrap_or_else(|| {
+            self.socket.recv(&mut buf).expect("Couldn't get CSI");
+            buf.to_vec()
+        });
+        let mut data = fast_parse_single_csi(&latest)?;
+        let nr = samps;
+        let nc = data.len();
+        for _ in 0..(samps - 1) {
+            self.socket.recv(&mut buf).expect("Couldn't get CSI");
+            let row = fast_parse_single_csi(&buf)?;
+            assert!(row.len() == nc);
+            data.extend(row);
+        }
+        let arr = Array2::from_shape_vec((nr, nc), data)?;
+        let mean = arr.mean_axis(Axis(0)).unwrap();
+        Ok(mean.to_vec())
+    }
+
+    pub fn get_csi(&mut self) -> Result<Vec<f32>> {
+        let latest = self.flush()?;
         let data = latest.unwrap_or_else(|| {
-            self.socket.set_nonblocking(false).unwrap();
-            self.socket.recv(&mut buf).unwrap();
+            let mut buf = [0u8; Self::BUF_SIZE];
+            self.socket.recv(&mut buf).expect("Couldn't get CSI");
             buf.to_vec()
         });
         fast_parse_single_csi(&data)

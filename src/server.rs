@@ -16,7 +16,9 @@ fn handler(stream: &mut TcpStream, latest_pair: Arc<RwLock<DataPair>>) -> Result
     let hdr = str::from_utf8(&hdr_buf)?;
     match hdr {
         "jpg" => {
-            let dp = latest_pair.read().unwrap();
+            let dp = latest_pair
+                .read()
+                .expect("Couldn't acquire latest data lock from server thread.");
             let csi_bytes = bytemuck::cast_slice::<f32, u8>(&dp.csi);
             let buf = dp.img_raw.buffer();
             stream.write_u32::<BigEndian>(buf.len() as u32)?;
